@@ -27,7 +27,7 @@ jobs:
         run: node scripts/update-index.mjs
       - name: Commit updated index data
         run: |
-          if git diff --quiet -- data/ state/; then
+          if [ -z "$(git status --porcelain -- data/ state/)" ]; then
             echo "No index changes."
             exit 0
           fi
