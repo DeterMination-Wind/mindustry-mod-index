@@ -1,0 +1,26 @@
+{
+  "anukenModsUrl": "https://raw.githubusercontent.com/Anuken/MindustryMods/master/mods.json",
+  "mindustryRepo": "Anuken/Mindustry",
+  "topicQueries": [
+    "topic:mindustry-mod archived:false stars:>=5",
+    "topic:mindustry-mod-v8 archived:false"
+  ],
+  "maxTopicPagesPerQuery": 10,
+  "allowlist": [
+    "DeterMination-Wind/Neon",
+    "DeterMination-Wind/LogicSugar",
+    "Slava0135/reVision",
+    "twcash/aquarion",
+    "mindustrytool/mindustrytoolmod"
+  ],
+  "historyRetentionDays": 90,
+  "maxAssetDownloadBytes": 26214400,
+  "compatibility": {
+    "currentStableMaxDays": 120,
+    "recentV8MaxDays": 180,
+    "recentV8LagBuilds": 2,
+    "v8MinBuild": 147,
+    "javaEngineGate": 154,
+    "scriptEngineGate": 136
+  }
+}

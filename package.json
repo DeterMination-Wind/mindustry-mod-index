@@ -1,0 +1,13 @@
+{
+  "name": "mindustry-mod-index",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-maintained Mindustry mod metadata, real release compatibility, and daily download history index for Xenon.",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "update": "node scripts/update-index.mjs"
+  }
+}
