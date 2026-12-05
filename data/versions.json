@@ -1,0 +1,116 @@
+{
+  "update_time": "2026-12-05T05:20:57.318Z",
+  "source": "https://github.com/Anuken/Mindustry/releases",
+  "releases": [
+    {
+      "name": "v8 Build 160.8",
+      "tag_name": "v160.8",
+      "published_at": "2026-11-18T20:23:09Z"
+    },
+    {
+      "name": "v8 Build 160.7",
+      "tag_name": "v160.7",
+      "published_at": "2026-10-08T00:20:39Z"
+    },
+    {
+      "name": "v8 Build 160.6",
+      "tag_name": "v160.6",
+      "published_at": "2026-10-06T21:07:58Z"
+    },
+    {
+      "name": "v8 Build 160.5",
+      "tag_name": "v160.5",
+      "published_at": "2026-09-20T13:56:41Z"
+    },
+    {
+      "name": "v8 Build 160.4",
+      "tag_name": "v160.4",
+      "published_at": "2026-09-14T02:44:19Z"
+    },
+    {
+      "name": "v8 Build 160.3",
+      "tag_name": "v160.3",
+      "published_at": "2026-09-13T03:55:01Z"
+    },
+    {
+      "name": "v8 Build 160.2",
+      "tag_name": "v160.2",
+      "published_at": "2026-09-12T17:35:35Z"
+    },
+    {
+      "name": "v8 Build 160.1",
+      "tag_name": "v160.1",
+      "published_at": "2026-09-11T06:45:00Z"
+    },
+    {
+      "name": "v8 Build 160",
+      "tag_name": "v160",
+      "published_at": "2026-09-11T01:19:12Z"
+    },
+    {
+      "name": "v8 Build 159.7",
+      "tag_name": "v159.7",
+      "published_at": "2026-07-19T21:41:43Z"
+    },
+    {
+      "name": "v8 Build 159.6",
+      "tag_name": "v159.6",
+      "published_at": "2026-07-15T02:39:21Z"
+    },
+    {
+      "name": "v8 Build 159.5",
+      "tag_name": "v159.5",
+      "published_at": "2026-07-13T17:34:35Z"
+    },
+    {
+      "name": "v8 Build 159.3",
+      "tag_name": "v159.3",
+      "published_at": "2026-07-11T13:17:57Z"
+    },
+    {
+      "name": "v8 Build 159.2",
+      "tag_name": "v159.2",
+      "published_at": "2026-07-08T13:45:51Z"
+    },
+    {
+      "name": "v8 Build 159.1",
+      "tag_name": "v159.1",
+      "published_at": "2026-07-07T13:42:53Z"
+    },
+    {
+      "name": "v8 Build 159",
+      "tag_name": "v159",
+      "published_at": "2026-07-06T23:38:42Z"
+    },
+    {
+      "name": "v8 Build 158.1",
+      "tag_name": "v158.1",
+      "published_at": "2026-05-25T00:13:24Z"
+    },
+    {
+      "name": "v8 Build 158",
+      "tag_name": "v158",
+      "published_at": "2026-05-23T22:34:54Z"
+    },
+    {
+      "name": "v8 Build 157.4",
+      "tag_name": "v157.4",
+      "published_at": "2026-04-22T01:24:38Z"
+    },
+    {
+      "name": "v8 Build 157.3",
+      "tag_name": "v157.3",
+      "published_at": "2026-04-18T01:03:17Z"
+    },
+    {
+      "name": "v8 Build 157.2",
+      "tag_name": "v157.2",
+      "published_at": "2026-04-15T17:26:21Z"
+    },
+    {
+      "name": "v8 Build 157.1",
+      "tag_name": "v157.1",
+      "published_at": "2026-04-14T21:10:59Z"
+    }
+  ]
+}
