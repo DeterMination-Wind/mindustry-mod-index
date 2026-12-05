@@ -308,6 +308,7 @@ async function fetchModMetaFromRaw(repo, refs) {
 async function discoverRepos(config, blocklist) {
   const blocked = new Set((blocklist?.repos ?? []).map(repoKey));
   const map = new Map(); // lower -> canonical owner/repo
+  const anukenMeta = new Map(); // lower -> { description, icon }
 
   const addRepo = (repo) => {
     const clean = String(repo ?? '').trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\/+$/, '');
@@ -329,6 +330,13 @@ async function discoverRepos(config, blocklist) {
       const list = await res.json();
       for (const item of Array.isArray(list) ? list : []) {
         addRepo(item?.repo);
+        const k = repoKey(item?.repo);
+        if (k) {
+          anukenMeta.set(k, {
+            description: item?.description ? String(item.description).trim() : null,
+            icon: item?.icon ? String(item.icon).trim() : null,
+          });
+        }
       }
       console.log(`Discovery: loaded ${map.size} repos after Anuken/MindustryMods`);
     }
@@ -372,7 +380,7 @@ async function discoverRepos(config, blocklist) {
     repos = [...prioritized, ...rest].slice(0, CLI_LIMIT);
   }
   console.log(`Discovery: total candidate repos = ${repos.length}`);
-  return repos;
+  return { repos, anukenMeta };
 }
 
 /** Step 2: Update Mindustry official versions.json. */
@@ -418,6 +426,7 @@ async function fetchReposGraphQL(repos, now) {
       const [owner, name] = full.split('/');
       return `r${idx}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) {
         nameWithOwner
+        description
         stargazerCount
         createdAt
         pushedAt
@@ -598,10 +607,12 @@ async function main() {
   });
 
   // 1. Discover repos & update Mindustry versions
-  const [candidateRepos, versions] = await Promise.all([
+  const [discovery, versions] = await Promise.all([
     discoverRepos(config, blocklist),
     updateMindustryVersions(config, prevVersions),
   ]);
+  const candidateRepos = discovery.repos;
+  const anukenMeta = discovery.anukenMeta;
 
   const latestGameVer = (() => {
     for (const r of versions?.releases ?? []) {
@@ -703,12 +714,14 @@ async function main() {
       commitUpdatedAt: node.defaultBranchRef?.target?.committedDate || node.pushedAt || null,
       releaseCount: Number(node.releases?.totalCount || nonDraftReleases.length),
       releaseUpdatedAt: latestWithAsset ? (latestWithAsset.publishedAt || latestWithAsset.createdAt || null) : null,
+      repoDescription: node.description ? String(node.description).trim() : null,
       latestRelease: latestWithAsset ? {
         tag: latestWithAsset.tagName,
         prerelease: Boolean(latestWithAsset.isPrerelease),
         publishedAt: latestWithAsset.publishedAt || latestWithAsset.createdAt || null,
         assetName: latestAsset?.name || null,
         assetSize: Number(latestAsset?.size || 0),
+        downloadUrl: latestAsset?.downloadUrl || null,
       } : null,
       totalDownloads,
       releaseDays28d: releaseDays28.size,
@@ -792,6 +805,11 @@ async function main() {
         name: item.meta?.name || item.repo.split('/')[1],
         displayName: item.meta?.displayName || item.meta?.name || item.repo.split('/')[1],
         author: item.meta?.author || item.repo.split('/')[0],
+        description: item.meta?.description || anukenMeta.get(item.key)?.description || item.repoDescription || null,
+        icon: anukenMeta.get(item.key)?.icon || null,
+        latestTag: item.latestRelease?.tag || null,
+        downloadUrl: item.latestRelease?.downloadUrl || null,
+        lastUpdated: item.releaseUpdatedAt || item.commitUpdatedAt || null,
         version: item.meta?.version || item.latestRelease?.tag || null,
         minGameVersion: item.meta?.minGameVersion || null,
         modType: item.modType,
