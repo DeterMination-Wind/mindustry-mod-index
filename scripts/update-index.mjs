@@ -512,9 +512,9 @@ function computeCompatibility(meta, latestRelease, latestStable, latestGameVer, 
   const minParsed = parseVersion(meta?.minGameVersion);
   const minMajor = minParsed ? minParsed[0] : 0;
 
-  const relDays = latestRelease ? daysSince(latestRelease.publishedAt || latestRelease.createdAt, now) : null;
+  const relDays = latestRelease ? daysSince(latestRelease.createdAt || latestRelease.publishedAt, now) : null;
   const stableAsset = latestStable ? pickModAsset(latestStable.releaseAssets?.nodes) : null;
-  const stableDays = latestStable ? daysSince(latestStable.publishedAt || latestStable.createdAt, now) : null;
+  const stableDays = latestStable ? daysSince(latestStable.createdAt || latestStable.publishedAt, now) : null;
 
   const isJava = modType === 'java';
   const engineGate = isJava ? (cfg.javaEngineGate ?? 154) : (cfg.scriptEngineGate ?? 136);
@@ -634,9 +634,11 @@ async function main() {
   const enriched = await mapPool(nodeList, 12, async (node) => {
     const repo = node.nameWithOwner;
     const key = repoKey(repo);
+    // Use createdAt first so bulk-republished legacy tags (e.g. NewHorizonMod v0.4.6) never override newer releases
+    const relTime = (r) => r?.createdAt || r?.publishedAt || null;
     const nonDraftReleases = (node.releases?.nodes ?? [])
       .filter((r) => !r.isDraft)
-      .sort((a, b) => Date.parse(b.publishedAt || b.createdAt || 0) - Date.parse(a.publishedAt || a.createdAt || 0));
+      .sort((a, b) => Date.parse(relTime(b) || 0) - Date.parse(relTime(a) || 0));
 
     const latestWithAsset = nonDraftReleases.find((r) => pickModAsset(r.releaseAssets?.nodes)) || nonDraftReleases[0] || null;
     const latestStable = nonDraftReleases.find((r) => !r.isPrerelease && pickModAsset(r.releaseAssets?.nodes))
@@ -682,8 +684,8 @@ async function main() {
       } else {
         for (const a of assets) totalDownloads += Number(a?.downloadCount || 0);
       }
-      const d = daysSince(rel.publishedAt || rel.createdAt, now);
-      const dayKey = utcDayKey(rel.publishedAt || rel.createdAt);
+      const d = daysSince(relTime(rel), now);
+      const dayKey = utcDayKey(relTime(rel));
       if (d != null && dayKey) {
         if (d <= 28) releaseDays28.add(dayKey);
         if (d <= 90) releaseDays90.add(dayKey);
@@ -713,12 +715,12 @@ async function main() {
       pushedAt: node.pushedAt || null,
       commitUpdatedAt: node.defaultBranchRef?.target?.committedDate || node.pushedAt || null,
       releaseCount: Number(node.releases?.totalCount || nonDraftReleases.length),
-      releaseUpdatedAt: latestWithAsset ? (latestWithAsset.publishedAt || latestWithAsset.createdAt || null) : null,
+      releaseUpdatedAt: latestWithAsset ? relTime(latestWithAsset) : null,
       repoDescription: node.description ? String(node.description).trim() : null,
       latestRelease: latestWithAsset ? {
         tag: latestWithAsset.tagName,
         prerelease: Boolean(latestWithAsset.isPrerelease),
-        publishedAt: latestWithAsset.publishedAt || latestWithAsset.createdAt || null,
+        publishedAt: relTime(latestWithAsset),
         assetName: latestAsset?.name || null,
         assetSize: Number(latestAsset?.size || 0),
         downloadUrl: latestAsset?.downloadUrl || null,
