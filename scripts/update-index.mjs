@@ -84,6 +84,45 @@ function pickModAsset(assets) {
   return jar || valid[0] || null;
 }
 
+/** Compute download count for a single release (GraphQL or REST shape). */
+function getReleaseDownloads(assets) {
+  const list = Array.isArray(assets) ? assets : [];
+  const modAsset = pickModAsset(list);
+  if (modAsset) {
+    return Number(modAsset.downloadCount ?? modAsset.download_count ?? 0);
+  }
+  let sum = 0;
+  for (const a of list) sum += Number(a?.downloadCount ?? a?.download_count ?? 0);
+  return sum;
+}
+
+/** One-time REST pagination to backfill all historical release download counts for repos with >30 releases. */
+async function fetchAllReleasesDownloadsRest(repo, maxPages = 10) {
+  const map = {};
+  for (let page = 1; page <= maxPages; page += 1) {
+    const url = `https://api.github.com/repos/${repo}/releases?per_page=100&page=${page}`;
+    try {
+      const res = await fetch(url, {
+        headers: ghHeaders(),
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!res.ok) break;
+      const list = await res.json();
+      if (!Array.isArray(list) || list.length === 0) break;
+      for (const r of list) {
+        if (!r || r.draft || !r.tag_name) continue;
+        const dl = getReleaseDownloads(r.assets);
+        const tag = String(r.tag_name);
+        map[tag] = Math.max(map[tag] || 0, dl);
+      }
+      if (list.length < 100) break;
+    } catch {
+      break;
+    }
+  }
+  return map;
+}
+
 /** Parse Mindustry mod.json or mod.hjson cleanly without external deps. */
 function parseModMetaText(rawText) {
   if (!rawText || typeof rawText !== 'string') return null;
@@ -443,7 +482,7 @@ async function fetchReposGraphQL(repos, now) {
             }
           }
         }
-        releases(first: 20, orderBy: { field: CREATED_AT, direction: DESC }) {
+        releases(first: 30, orderBy: { field: CREATED_AT, direction: DESC }) {
           totalCount
           nodes {
             tagName
@@ -599,6 +638,8 @@ async function main() {
   const blocklist = await readJsonSafe(resolve(ROOT, 'config/blocklist.json'), { repos: [] });
   const prevVersions = await readJsonSafe(resolve(ROOT, 'data/versions.json'), null);
   const metaCache = await readJsonSafe(resolve(ROOT, 'state/mod-meta-cache.json'), { formatVersion: 1, repos: {} });
+  const releaseDlCache = await readJsonSafe(resolve(ROOT, 'state/release-downloads-cache.json'), { formatVersion: 1, repos: {} });
+  if (!releaseDlCache.repos || typeof releaseDlCache.repos !== 'object') releaseDlCache.repos = {};
   const history = await readJsonSafe(resolve(ROOT, 'state/download-history.json'), {
     formatVersion: 1,
     retentionDays: config.historyRetentionDays ?? 90,
@@ -672,24 +713,55 @@ async function main() {
       }
     }
 
-    // Sum total downloads across fetched releases (preferred asset per release, fallback sum of assets)
-    let totalDownloads = 0;
+    // Maintain monotonic per-release download cache so window roll-off or deleted releases never reduce totalDownloads
+    const releaseCount = Number(node.releases?.totalCount || nonDraftReleases.length);
+    const prevCacheEntry = releaseDlCache.repos[key];
+    const wasInitialized = Boolean(prevCacheEntry && prevCacheEntry.initialized && prevCacheEntry.releases);
+    const cachedReleases = wasInitialized ? { ...prevCacheEntry.releases } : {};
+
+    let window20Downloads = 0;
+    let perReleaseDailyDelta = 0;
     const releaseDays28 = new Set();
     const releaseDays90 = new Set();
-    for (const rel of nonDraftReleases) {
+
+    for (let rIdx = 0; rIdx < nonDraftReleases.length; rIdx += 1) {
+      const rel = nonDraftReleases[rIdx];
       const assets = rel.releaseAssets?.nodes ?? [];
-      const modAsset = pickModAsset(assets);
-      if (modAsset) {
-        totalDownloads += Number(modAsset.downloadCount || 0);
-      } else {
-        for (const a of assets) totalDownloads += Number(a?.downloadCount || 0);
+      const relDl = getReleaseDownloads(assets);
+      if (rIdx < 20) window20Downloads += relDl;
+
+      const tag = String(rel.tagName || '');
+      if (tag) {
+        const prevDl = Number(cachedReleases[tag] || 0);
+        if (wasInitialized) {
+          if (relDl > prevDl) perReleaseDailyDelta += (relDl - prevDl);
+        }
+        cachedReleases[tag] = Math.max(prevDl, relDl);
       }
+
       const d = daysSince(relTime(rel), now);
       const dayKey = utcDayKey(relTime(rel));
       if (d != null && dayKey) {
         if (d <= 28) releaseDays28.add(dayKey);
         if (d <= 90) releaseDays90.add(dayKey);
       }
+    }
+
+    // One-time full pagination backfill for repos with >30 releases not yet in cache
+    let didBackfill = false;
+    if (!wasInitialized && releaseCount > nonDraftReleases.length) {
+      const allMap = await fetchAllReleasesDownloadsRest(repo);
+      for (const [tag, dl] of Object.entries(allMap)) {
+        cachedReleases[tag] = Math.max(Number(cachedReleases[tag] || 0), Number(dl || 0));
+      }
+      didBackfill = true;
+    }
+
+    releaseDlCache.repos[key] = { initialized: true, releases: cachedReleases };
+
+    let totalDownloads = 0;
+    for (const val of Object.values(cachedReleases)) {
+      totalDownloads += Number(val || 0);
     }
 
     const isJava = Boolean(meta?.java || meta?.main || (latestAsset && String(latestAsset.name).toLowerCase().endsWith('.jar')));
@@ -726,6 +798,10 @@ async function main() {
         downloadUrl: latestAsset?.downloadUrl || null,
       } : null,
       totalDownloads,
+      window20Downloads,
+      wasCacheInitialized: wasInitialized,
+      didBackfill,
+      perReleaseDailyDelta,
       releaseDays28d: releaseDays28.size,
       releaseDays90d: releaseDays90.size,
       modType,
@@ -740,10 +816,9 @@ async function main() {
   // 4. Update rolling 90-day download & star history
   const retention = config.historyRetentionDays ?? 90;
   let dates = Array.isArray(history.dates) ? [...history.dates] : [];
-  let todayIdx = dates.indexOf(today);
-  if (todayIdx === -1) {
+  const isNewDay = !dates.includes(today);
+  if (isNewDay) {
     dates.push(today);
-    todayIdx = dates.length - 1;
   }
   const trimCount = Math.max(0, dates.length - retention);
   if (trimCount > 0) dates = dates.slice(trimCount);
@@ -754,15 +829,55 @@ async function main() {
   for (const item of enriched) {
     let rec = histRepos[item.key];
     if (!rec || !Array.isArray(rec.d) || !Array.isArray(rec.s)) {
-      rec = { d: new Array(newLen).fill(null), s: new Array(newLen).fill(null) };
+      rec = {
+        d: new Array(newLen).fill(null),
+        dd: new Array(newLen).fill(null),
+        s: new Array(newLen).fill(null),
+      };
     } else {
       if (trimCount > 0) {
         rec.d = rec.d.slice(trimCount);
         rec.s = rec.s.slice(trimCount);
+        if (Array.isArray(rec.dd)) rec.dd = rec.dd.slice(trimCount);
+      }
+      // Reconstruct verified daily delta array (dd) from historical d on first migration,
+      // treating negative roll-off days as null so they never zero out momentum.
+      if (!Array.isArray(rec.dd)) {
+        rec.dd = rec.d.map((val, i) => {
+          if (i === 0 || val == null || rec.d[i - 1] == null) return null;
+          return val >= rec.d[i - 1] ? (val - rec.d[i - 1]) : null;
+        });
       }
       while (rec.d.length < newLen) rec.d.push(null);
+      while (rec.dd.length < newLen) rec.dd.push(null);
       while (rec.s.length < newLen) rec.s.push(null);
     }
+
+    // On the one-time bootstrap run for repos with >20 releases, shift historical rec.d
+    // by the backfilled older-releases offset so the cumulative curve stays continuous (no fake chart spike).
+    if (!item.wasCacheInitialized && item.totalDownloads > item.window20Downloads) {
+      const backfillOffset = item.totalDownloads - item.window20Downloads;
+      for (let i = 0; i < writeIdx; i += 1) {
+        if (rec.d[i] != null) rec.d[i] += backfillOffset;
+      }
+    }
+
+    const prevDayD = writeIdx > 0 ? rec.d[writeIdx - 1] : null;
+    if (item.wasCacheInitialized) {
+      if (isNewDay) {
+        rec.dd[writeIdx] = item.perReleaseDailyDelta;
+      } else {
+        rec.dd[writeIdx] = (rec.dd[writeIdx] ?? 0) + item.perReleaseDailyDelta;
+      }
+    } else if (item.didBackfill || item.releaseCount > 20) {
+      // Bootstrap day for a >20-release repo: avoid fake spike, leave today's dd null (next run is exact per-release)
+      rec.dd[writeIdx] = null;
+    } else if (prevDayD != null && item.totalDownloads >= prevDayD) {
+      rec.dd[writeIdx] = item.totalDownloads - prevDayD;
+    } else {
+      rec.dd[writeIdx] = null;
+    }
+
     rec.d[writeIdx] = item.totalDownloads;
     rec.s[writeIdx] = item.stars;
     histRepos[item.key] = rec;
@@ -792,12 +907,30 @@ async function main() {
     return { delta: Math.max(0, current - series[bestIdx]), spanDays };
   }
 
+  /** Sum verified non-negative daily download deltas (dd) over the trailing windowDays. */
+  function sumDailyDeltasOverWindow(ddSeries, windowDays) {
+    if (!Array.isArray(ddSeries)) return { delta: null, spanDays: 0 };
+    let sum = 0;
+    let validDays = 0;
+    for (let i = 0; i <= writeIdx; i += 1) {
+      const val = ddSeries[i];
+      if (val == null || !Number.isFinite(val)) continue;
+      const ageDays = (todayTime - dateTimes[i]) / DAY_MS;
+      if (ageDays >= 0 && ageDays < windowDays) {
+        sum += Math.max(0, val);
+        validDays += 1;
+      }
+    }
+    if (validDays === 0) return { delta: null, spanDays: 0 };
+    return { delta: sum, spanDays: validDays };
+  }
+
   // 5. Build Xenon-compatible index-full.json + state files
   const mods = enriched
     .map((item) => {
       const rec = histRepos[item.key];
-      const d7 = deltaOverWindow(rec.d, 7);
-      const d28 = deltaOverWindow(rec.d, 28);
+      const d7 = sumDailyDeltasOverWindow(rec.dd, 7);
+      const d28 = sumDailyDeltasOverWindow(rec.dd, 28);
       const s28 = deltaOverWindow(rec.s, 28);
       const damping = 1 + 0.5 * Math.log1p(Math.max(0, item.releaseDays28d - 1));
       const downloadsPerRelease28d = d28.delta != null ? Math.round((d28.delta / damping) * 100) / 100 : null;
@@ -876,6 +1009,7 @@ async function main() {
     writeJson(resolve(ROOT, 'state/heat-commit-stats.json'), commitStats, false),
     writeJson(resolve(ROOT, 'state/download-history.json'), { formatVersion: 1, retentionDays: retention, dates, repos: histRepos }, false),
     writeJson(resolve(ROOT, 'state/mod-meta-cache.json'), metaCache, false),
+    writeJson(resolve(ROOT, 'state/release-downloads-cache.json'), releaseDlCache, false),
   ]);
 
   const verifiedStable = mods.filter((m) => m.latestCompatible).length;
