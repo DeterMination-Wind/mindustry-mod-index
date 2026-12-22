@@ -1,7 +1,12 @@
 {
-  "update_time": "2026-12-21T00:53:37.090Z",
+  "update_time": "2026-12-22T02:59:19.028Z",
   "source": "https://github.com/Anuken/Mindustry/releases",
   "releases": [
+    {
+      "name": "v8 Build 160.9",
+      "tag_name": "v160.9",
+      "published_at": "2026-12-21T23:21:02Z"
+    },
     {
       "name": "v8 Build 160.8",
       "tag_name": "v160.8",
